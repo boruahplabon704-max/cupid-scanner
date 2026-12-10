@@ -1,57 +1,9 @@
-import os
-from flask import Flask, jsonify, render_template_string
-import yfinance as yf
-
-app = Flask(__name__)
-
-STOCKS = ["CUPID.NS","TATAPOWER.NS","TATASTEEL.NS","RELIANCE.NS","INFY.NS","HDFCBANK.NS","SBIN.NS","ITC.NS","TATAMOTORS.NS","IRCTC.NS"]
-
-HTML = """
-<html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>body{background:#0a0a0a;color:white;font-family:Arial;text-align:center;padding:15px}
-h1{color:#FFD700} .box{background:#1a1a1a;padding:15px;border-radius:12px;margin:10px}
-table{width:100%;border-collapse:collapse} th,td{padding:10px;border-bottom:1px solid #333}</style></head>
-<body><h1>CUPID SCANNER</h1>
-<div class="box" id="status">Scanning... 30 sec wait karo</div>
-<div class="box" id="result"></div>
-<script>
-fetch('/scan').then(r=>r.json()).then(d=>{
- document.getElementById('status').innerHTML='Scan: '+d.total+' | BUY: '+d.buy;
- let h='<table><tr><th>Stock</th><th>Price</th><th>Signal</th></tr>';
- d.data.forEach(s=>{ h+='<tr><td>'+s.name+'</td><td>'+s.price+'</td><td>'+s.signal+'</td></tr>'; });
- h+='</table>'; document.getElementById('result').innerHTML=h;
-});
-</script></body></html>
-"""
-
-@app.route('/')
-def home():
-    return render_template_string(HTML)
-
-@app.route('/scan')
-def scan():
-    out=[]; buy=0
-    for sym in STOCKS:
-        try:
-            df = yf.download(sym, period="3mo", interval="1d", progress=False, auto_adjust=True)
-            if len(df)<20: continue
-            close = df['Close']
-            if hasattr(close, 'columns'):
-                close = close.iloc[:,0]
-            delta = close.diff()
-            gain = delta.clip(lower=0).rolling(14).mean()
-            loss = (-delta.clip(upper=0)).rolling(14).mean()
-            rs = gain/loss
-            rsi = 100 - (100/(1+rs))
-            last_rsi = float(rsi.iloc[-1])
-            price = round(float(close.iloc[-1]),2)
-            sig = "BUY" if last_rsi < 35 else "WAIT"
-            if sig=="BUY": buy+=1
-            out.append({"name":sym.replace(".NS",""),"price":price,"signal":sig})
-        except:
-            pass
-    return jsonify({"total":len(out),"buy":buy,"data":out})
-
-if __name__=='__main__':
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host='0.0.0.0', port=port)
+Volume > 3 * [ 20 days ago Volume + 19 days ago Volume + 18 days ago Volume + 17 days ago Volume + 16 days ago Volume + 15 days ago Volume + 14 days ago Volume + 13 days ago Volume + 12 days ago Volume + 11 days ago Volume + 10 days ago Volume + 9 days ago Volume + 8 days ago Volume + 7 days ago Volume + 6 days ago Volume + 5 days ago Volume + 4 days ago Volume + 3 days ago Volume + 2 days ago Volume + 1 day ago Volume ] / 20
+AND
+Close * Volume > 500000000
+AND
+Close > EMA(Close, 200)
+AND
+Close > 1 day ago High
+AND
+Close > VWAP
