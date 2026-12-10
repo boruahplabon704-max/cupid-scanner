@@ -1,48 +1,60 @@
-from flask import Flask
-import requests
+from flask import Flask, jsonify, render_template_string
+import yfinance as yf
+import pandas as pd
+
 app = Flask(__name__)
-def get_data(sym):
-    try:
-        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}.NS?interval=5m&range=1d"
-        r = requests.get(url, headers={"User-Agent":"Mozilla/5.0"}, timeout=8).json()
-        q = r["chart"]["result"][0]["indicators"]["quote"][0]
-        closes=[c for c in q["close"] if c]
-        opens=[o for o in q["open"] if o]
-        highs=[h for h in q["high"] if h]
-        lows=[l for l in q["low"] if l]
-        vols=[v for v in q["volume"] if v]
-        if len(closes)<15: return None
-        cum_pv=0; cum_v=0; vwap_list=[]
-        for i in range(len(closes)):
-            tp=(highs[i]+lows[i]+closes[i])/3
-            cum_pv+=tp*vols[i]; cum_v+=vols[i]
-            vwap_list.append(cum_pv/cum_v if cum_v else tp)
-        def ema_list(prices, period):
-            out=[]; k=2/(period+1); e=prices[0]
-            for i,p in enumerate(prices):
-                if i<period: out.append(sum(prices[:i+1])/(i+1))
-                else: e=p*k+e*(1-k); out.append(e)
-            return out
-        ema8_list=ema_list(closes,8); ema13_list=ema_list(closes,13)
-        vwap=vwap_list[-1]; ema8=ema8_list[-1]; ema13=ema13_list[-1]
-        close=closes[-1]; open_t=opens[-1]
-        day_high=max(highs[:-1])
-        is_buy = close>open_t and close>vwap and close>ema8 and close>ema13 and close>day_high
-        return {"sym":sym,"close":close,"vwap":vwap,"ema8":ema8,"ema13":ema13,"day_high":day_high,"vol":vols[-1],"is_buy":is_buy}
-    except: return None
-SYMBOLS=["RELIANCE","TCS","INFY","HDFCBANK","ICICIBANK","SBIN","ITC","TATAMOTORS","TATAPOWER","SUZLON","IRFC","YESBANK","IDEA","TATASTEEL","BEL","HAL","ZOMATO","DMART","TRENT","VEDL","SAIL","PNB","BANKBARODA","PFC","RECLTD"]
-@app.route("/")
+
+STOCKS = ["CUPID.NS","TATAPOWER.NS","TATASTEEL.NS","RELIANCE.NS","INFY.NS","HDFCBANK.NS","SBIN.NS","ITC.NS","TATAMOTORS.NS","IRCTC.NS","NHPC.NS","SUZLON.NS","YESBANK.NS","IDEA.NS","PNB.NS","BEL.NS","HAL.NS","RVNL.NS","SJVN.NS","NTPC.NS","POWERGRID.NS","ONGC.NS","COALINDIA.NS","VEDL.NS","JIOFIN.NS"]
+
+HTML = """
+<!DOCTYPE html><html><head><title>CUPID SCANNER</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{background:#0a0a0a;color:white;font-family:Arial;text-align:center;padding:15px}
+h1{color:#FFD700} .box{background:#1a1a1a;padding:15px;border-radius:12px;margin:10px}
+.buy{color:#00ff00;font-size:22px;font-weight:bold}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{padding:10px;border-bottom:1px solid #333}
+</style></head>
+<body>
+<h1>⚡ CUPID SCANNER - FREE ⚡</h1>
+<div class="box" id="status">🔍 Scanning 25 Stocks... 30 sec wait karo...</div>
+<div class="box" id="result"></div>
+<script>
+fetch('/scan').then(r=>r.json()).then(d=>{
+ document.getElementById('status').innerHTML = 'Scan: '+d.total+' Stocks | BUY: '+d.buy;
+ let h='<table><tr><th>Stock</th><th>Price</th><th>Signal</th></tr>';
+ d.data.forEach(s=>{
+   h+='<tr><td>'+s.name+'</td><td>'+s.price+'</td><td style="color:'+(s.signal=='BUY'?'#00ff00':'#ff4444')+'">'+s.signal+'</td></tr>';
+ });
+ h+='</table>';
+ document.getElementById('result').innerHTML=h;
+});
+</script></body></html>
+"""
+
+@app.route('/')
 def home():
-    rows=""; buy=0
-    for sym in SYMBOLS:
-        d=get_data(sym)
-        if d and d["is_buy"]:
-            buy+=1
-            rows+=f"<tr style='background:#e8f5e9'><td><b>{d['sym']}</b></td><td>{d['close']:.2f}</td><td>{d['day_high']:.2f}</td><td>{d['vwap']:.2f}</td><td>{d['ema8']:.2f}</td><td>{d['ema13']:.2f}</td><td>{d['vol']:,}</td><td style='background:#00c853;color:white;font-weight:bold'>BUY</td></tr>"
-    if buy==0:
-        rows="<tr><td colspan=8 style='padding:20px'>Abhi koi VWAP Pullback BUY nahi hai.<br>Green > VWAP -> Red < VWAP/EMA -> Green + Day High Break<br>Market time 9:15-3:30 me check karo.</td></tr>"
-    return f"""<html><head><title>Cupid Scanner</title><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="60"><style>body{{font-family:sans-serif;padding:12px;background:#f5f5f5}}h2{{text-align:center}}table{{width:100%;border-collapse:collapse;background:white}}th,td{{padding:10px;border:1px solid #ddd;text-align:center;font-size:13px}}th{{background:#1a237e;color:white}}button{{width:100%;padding:13px;background:#1a237e;color:white;border:none;font-size:16px;margin-top:10px;border-radius:8px}}</style></head><body><h2>CUPID SCANNER - FREE</h2><p style="text-align:center;background:white;padding:12px;border-radius:8px">Scan: {len(SYMBOLS)} Stocks | BUY: {buy} | Auto Refresh: 60 sec</p><table><tr><th>Stock</th><th>Close</th><th>Day High</th><th>VWAP</th><th>EMA8</th><th>EMA13</th><th>Vol</th><th>Signal</th></tr>{rows}</table><a href="/"><button>REFRESH</button></a></body></html>"""
-if __name__ == "__main__":
-    import os
-    port = int(os.environ.get("PORT", 10000))
-    app.run(host="0.0.0.0", port=port)
+    return render_template_string(HTML)
+
+@app.route('/scan')
+def scan():
+    out=[]
+    buy=0
+    for sym in STOCKS:
+        try:
+            df = yf.download(sym, period="3mo", interval="1d", progress=False, auto_adjust=True)
+            if len(df)<20: continue
+            close = df['Close']
+            if hasattr(close,'iloc'): close = close.iloc[:,0] if hasattr(close,'columns') else close
+            rsi = 100 - (100/(1+ (close.diff().clip(lower=0).rolling(14).mean() / (-close.diff().clip(upper=0).rolling(14).mean()).abs() )))
+            last_rsi = float(rsi.iloc[-1])
+            price = round(float(close.iloc[-1]),2)
+            sig = "BUY" if last_rsi < 35 else "WAIT"
+            if sig=="BUY": buy+=1
+            out.append({"name":sym.replace(".NS",""),"price":price,"signal":sig})
+        except: pass
+    return jsonify({"total":len(out),"buy":buy,"data":out})
+
+if __name__=='__main__':
+    app.run(host='0.0.0.0',port=10000)
